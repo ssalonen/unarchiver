@@ -1,22 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mode=${1:-files}
+mode=${1:-full}
 case "$mode" in
-  files|compat|prepare) target=ArchivePreview; spec=peach.yml ;;
-  full|full-compat|json|markdown|lorem) target=UnArchiver; spec=project.yml ;;
-  *) echo "Usage: scripts/peach [files|compat|prepare|full|full-compat|json|markdown|lorem]" >&2; exit 2 ;;
+  full|json|markdown|lorem|compat|prepare) ;;
+  *) echo "Usage: scripts/peach [full|json|markdown|lorem|compat|prepare]" >&2; exit 2 ;;
 esac
-command -v xcodegen >/dev/null || { echo "Install XcodeGen (brew install xcodegen)." >&2; exit 1; }
-xcodegen generate --spec "$spec"
+xcodegen generate
 [[ "$mode" == prepare ]] && exit 0
 cli=${PEACH_BIN:-peach}
-command -v "$cli" >/dev/null || { echo "Install Peach or set PEACH_BIN to its absolute path." >&2; exit 1; }
-project="./$target.xcodeproj"
-case "$mode" in
-  compat|full-compat) exec "$cli" compat --app "$project" --target "$target" ;;
-esac
-set -- open "$project" --target "$target" --configuration Debug --no-stream --ephemeral
+if [[ "$mode" == compat ]]; then
+  exec "$cli" compat --app ./UnArchiver.xcodeproj --target UnArchiver
+fi
+set -- open ./UnArchiver.xcodeproj --target UnArchiver --configuration Debug --no-stream --ephemeral
 case "$mode" in
   json|markdown|lorem) set -- "$@" --arg "--uitesting-$mode" ;;
 esac

@@ -63,27 +63,15 @@ Re-run `xcodegen generate` whenever `project.yml` changes (e.g. after adding a
 file or a package). Xcode will resolve the
 [SWCompression](https://github.com/tsolomko/SWCompression) package automatically.
 
-## Local Peach preview
+## Local Peach loop
 
-With [Peach](https://peachsim.com/docs/peach/ios) and XcodeGen on PATH, run
-`scripts/peach` to edit the real FileRowView and ArchiveEntry against a
-searchable sample file list. Tap a row to inspect metadata or swipe to test
-the share action. This small target uses a local alert for sharing and has
-no archive, WebKit or Swift package dependencies.
+Install XcodeGen and the [Peach CLI](https://peachsim.com/docs/peach/ios).
+Run `scripts/peach compat` to check the app target, then `scripts/peach`
+to open its existing Debug project with streaming disabled and temporary storage.
 
-| Command | Purpose |
-| --- | --- |
-| `scripts/peach compat` | Check the isolated file list |
-| `scripts/peach prepare` | Generate ArchivePreview.xcodeproj for Xcode without a Peach account |
-| `scripts/peach full-compat` | Check the full UnArchiver application |
-| `scripts/peach full` | Open the full Debug target |
-| `scripts/peach json`, `markdown` or `lorem` | Open a built-in viewer test fixture in the full app |
-
-The full modes regenerate the main project from project.yml. Check compatibility
-first. Native compression libraries, Quick Look, WebKit and the share extension
-still require Apple validation. Keep the existing XCTest suites for acceptance.
-Install XcodeGen with `brew install xcodegen` on macOS. Set `PEACH_BIN` to an
-absolute CLI path if needed. Launches use temporary storage and disable streaming.
+Run `scripts/peach json`, `scripts/peach markdown` or `scripts/peach lorem`
+to launch the viewer with its existing UI test fixtures. Use Apple validation
+for native compression, WebKit, Quick Look and the share extension.
 
 ## CI/CD & releases
 
