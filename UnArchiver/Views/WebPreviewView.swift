@@ -4,6 +4,7 @@ import WebKit
 @MainActor
 struct WebPreviewView: View {
     let document: WebPreviewDocument
+    var interactive = false
     @State private var error: String?
 
     var body: some View {
@@ -11,16 +12,17 @@ struct WebPreviewView: View {
             ContentUnavailableView("Cannot Preview", systemImage: "exclamationmark.triangle",
                                    description: Text(error))
         } else {
-            RestrictedWebView(document: document) { error = $0.localizedDescription }
+            RestrictedWebView(document: document, interactive: interactive) { error = $0.localizedDescription }
         }
     }
 }
 
-/// Defense in depth: no page JavaScript, an ephemeral data store, a restrictive
-/// CSP, a content blocker installed BEFORE loading, and no follow-up navigation.
+/// Both modes use an ephemeral data store, a restrictive
+/// CSP, a content blocker installed BEFORE loading, and no navigation away from the document.
 @MainActor
 struct RestrictedWebView: UIViewRepresentable {
     let document: WebPreviewDocument
+    let interactive: Bool
     let onError: (Error) -> Void
 
     static let blockingRules = """
@@ -31,7 +33,7 @@ struct RestrictedWebView: UIViewRepresentable {
     ]
     """
 
-    func makeCoordinator() -> Coordinator { Coordinator(document: document, onError: onError) }
+    func makeCoordinator() -> Coordinator { Coordinator(document: document, interactive: interactive, onError: onError) }
 
     func makeUIView(context: Context) -> WKWebView {
         let webView = Self.makeWebView(coordinator: context.coordinator)
@@ -40,9 +42,20 @@ struct RestrictedWebView: UIViewRepresentable {
     }
 
     static func makeWebView(coordinator: Coordinator,
-                            configuration config: WKWebViewConfiguration = WKWebViewConfiguration()) -> WKWebView {
+                            configuration: WKWebViewConfiguration? = nil) -> WKWebView {
+        let config = configuration ?? WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        config.defaultWebpagePreferences.allowsContentJavaScript = coordinator.interactive
+        config.mediaTypesRequiringUserActionForPlayback = .all
+        config.allowsAirPlayForMediaPlayback = false
+        if coordinator.interactive {
+            // WebRTC connections do not go through ordinary resource loading.
+            config.userContentController.addUserScript(WKUserScript(source: """
+                for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+                    Object.defineProperty(window, key, { value: undefined, configurable: false, writable: false });
+                }
+                """, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.dataDetectorTypes = []
         config.setURLSchemeHandler(coordinator, forURLScheme: WebPreviewDocument.scheme)
@@ -66,6 +79,7 @@ struct RestrictedWebView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate {
         let document: WebPreviewDocument
+        let interactive: Bool
         private let onError: (Error) -> Void
         private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
         private var lastTask: Task<Void, Never>?
@@ -73,8 +87,10 @@ struct RestrictedWebView: UIViewRepresentable {
         private var awaitingInitialNavigation = true
         var onFinish: (() -> Void)?
 
-        init(document: WebPreviewDocument, onError: @escaping (Error) -> Void) {
+        init(document: WebPreviewDocument, interactive: Bool = false,
+             onError: @escaping (Error) -> Void) {
             self.document = document
+            self.interactive = interactive && document.kind == .html
             self.onError = onError
         }
 
@@ -110,11 +126,13 @@ struct RestrictedWebView: UIViewRepresentable {
                 guard let self, !Task.isCancelled, !self.cancelled else { return }
                 defer { self.tasks.removeValue(forKey: id) }
                 do {
-                    let resource = try await self.document.resource(at: url)
+                    let resource = try await self.document.resource(at: url, interactive: self.interactive)
                     guard !Task.isCancelled, !self.cancelled else { return }
                     let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
                         "Content-Type": resource.mimeType + (resource.mimeType == "text/html" ? "; charset=utf-8" : ""),
-                        "Content-Security-Policy": WebPreviewDocument.contentSecurityPolicy + "; sandbox",
+                        "Content-Security-Policy": self.document.policy(interactive: self.interactive)
+                            + (self.interactive ? "; sandbox allow-scripts" : "; sandbox"),
+                        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=()",
                         "X-Content-Type-Options": "nosniff",
                         "X-DNS-Prefetch-Control": "off",
                         "Cache-Control": "no-store",
@@ -147,10 +165,31 @@ struct RestrictedWebView: UIViewRepresentable {
             let initial = awaitingInitialNavigation && navigationAction.targetFrame?.isMainFrame == true
                 && navigationAction.navigationType == .other && navigationAction.request.url == document.url
             if initial { awaitingInitialNavigation = false }
-            // Includes links, forms, refresh redirects, file://, custom schemes,
-            // downloads, subframes and target=_blank. Nothing opens another app.
-            decisionHandler(initial ? .allow : .cancel)
+            // The generated document URL has no fragment. Require its exact serialized
+            // URL up to the "#" so even a changed query or another archive entry is blocked.
+            let fragmentLink = !awaitingInitialNavigation
+                && navigationAction.navigationType == .linkActivated
+                && navigationAction.sourceFrame.isMainFrame
+                && navigationAction.targetFrame?.isMainFrame == true
+                && !navigationAction.shouldPerformDownload
+                && navigationAction.request.httpMethod == "GET"
+                && navigationAction.request.url?.absoluteString.hasPrefix(document.url.absoluteString + "#") == true
+            decisionHandler(initial || fragmentLink ? .allow : .cancel)
         }
+
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                     initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                     decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+            decisionHandler(.deny)
+        }
+
+        #if compiler(>=6.1)
+        @available(iOS 18.4, *)
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+            completionHandler(nil)
+        }
+        #endif
 
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }

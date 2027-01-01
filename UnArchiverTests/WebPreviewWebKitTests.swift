@@ -18,8 +18,8 @@ final class WebPreviewWebKitTests: XCTestCase {
         super.tearDown()
     }
 
-    private func open(_ document: WebPreviewDocument, trap: TrapSchemeHandler? = nil) async throws {
-        coordinator = RestrictedWebView.Coordinator(document: document) { error in
+    private func open(_ document: WebPreviewDocument, trap: TrapSchemeHandler? = nil, interactive: Bool = false) async throws {
+        coordinator = RestrictedWebView.Coordinator(document: document, interactive: interactive) { error in
             XCTFail("Preview load failed: \(error)")
         }
         let config = WKWebViewConfiguration()
@@ -154,6 +154,26 @@ final class WebPreviewWebKitTests: XCTestCase {
 
     }
 
+    func testInteractivePreviewRunsInlineCodeAndDeniesRemoteResources() async throws {
+        let trap = TrapSchemeHandler()
+        let html = """
+        <p id="status">Waiting</p>
+        <script src="preview-trap://remote/script.js"></script>
+        <script>
+        document.getElementById('status').textContent = 'Inline code ran';
+        fetch('preview-trap://remote/api').catch(() => {});
+        new Image().src = 'preview-trap://remote/image.png';
+        </script>
+        """
+        try await open(WebPreviewDocument(content: html, kind: .html, path: "index.html"),
+                       trap: trap, interactive: true)
+        let ran = await containsText("Inline code ran")
+        XCTAssertTrue(ran)
+        XCTAssertTrue(webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+        XCTAssertFalse(webView.configuration.websiteDataStore.isPersistent)
+        XCTAssertEqual(trap.requestCount, 0)
+    }
+
     func testSVGImageModeRendersWithoutRunningScripts() async throws {
         let svg = """
         <svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" onload="alert('unsafe')">
@@ -163,7 +183,8 @@ final class WebPreviewWebKitTests: XCTestCase {
         </svg>
         """
         let trap = TrapSchemeHandler()
-        try await open(WebPreviewDocument(content: svg, kind: .svg, path: "icon.svg"), trap: trap)
+        try await open(WebPreviewDocument(content: svg, kind: .svg, path: "icon.svg"), trap: trap, interactive: true)
+        XCTAssertFalse(webView.configuration.defaultWebpagePreferences.allowsContentJavaScript)
         try await waitForRedPixels(minimum: 100)
         XCTAssertEqual(trap.requestCount, 0)
         let unsafeTextFound = await containsText("Unsafe script ran")

@@ -8,9 +8,14 @@ final class WebPreviewDocument {
     static let maxImageBytes = 20 * 1024 * 1024
     static let maxTotalImageBytes = 64 * 1024 * 1024
     static let maxImageCount = 128
-    static let contentSecurityPolicy = "default-src 'none'; script-src 'none'; "
+    let kind: Kind
+
+    func policy(interactive: Bool) -> String {
+        let scripts = interactive && kind == .html ? "'unsafe-inline'" : "'none'"
+        return "default-src 'none'; script-src \(scripts); connect-src 'none'; worker-src 'none'; "
         + "style-src 'unsafe-inline'; img-src unarchiver-preview: data:; "
         + "base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'"
+    }
 
     enum Kind {
         case html, svg
@@ -41,7 +46,7 @@ final class WebPreviewDocument {
     }
 
     let url: URL
-    private let html: Data
+    private let body: String
     private let images: [String: ArchiveEntry]
     private let extract: (ArchiveEntry) async throws -> Data
     private var cache: [String: Resource] = [:]
@@ -69,7 +74,7 @@ final class WebPreviewDocument {
             return entry
         }
 
-        let body: String
+        self.kind = kind
         switch kind {
         case .html:
             body = content
@@ -80,21 +85,28 @@ final class WebPreviewDocument {
             body = "<style>body{margin:16px}img{max-width:100%;height:auto}</style>"
                 + "<img alt=\"SVG preview\" src=\"data:image/svg+xml;base64,\(encoded)\">"
         }
+    }
+
+    private func html(interactive: Bool) -> Data {
         // The policy is parsed before ANY untrusted markup. A document's own
         // meta policy can only tighten this one, never relax it. The response
         // also carries the policy, with CSP sandbox as an additional layer.
-        html = Data(("""
+        var data = Data("""
         <!doctype html><html><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="\(Self.contentSecurityPolicy)">
+        <meta http-equiv="Content-Security-Policy" content="\(policy(interactive: interactive))">
         <meta name="referrer" content="no-referrer">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         </head><body>
-        """ + body + "</body></html>").utf8)
+        """.utf8)
+        data.reserveCapacity(data.count + body.utf8.count + 14)
+        data.append(contentsOf: body.utf8)
+        data.append(contentsOf: "</body></html>".utf8)
+        return data
     }
 
-    func resource(at requestedURL: URL) async throws -> Resource {
+    func resource(at requestedURL: URL, interactive: Bool = false) async throws -> Resource {
         guard let path = resourcePath(for: requestedURL) else { throw PreviewError.unavailable }
-        if requestedURL == url { return Resource(data: html, mimeType: "text/html") }
+        if requestedURL == url { return Resource(data: html(interactive: interactive), mimeType: "text/html") }
         if let cached = cache[path] { return cached }
         guard let entry = images[path], let mimeType = Self.imageMIMEType(for: path) else {
             throw PreviewError.unavailable

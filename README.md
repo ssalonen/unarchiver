@@ -26,8 +26,8 @@ app is public, install it from the App Store.
 
 ## HTML and SVG previews
 
-HTML (`.html` / `.htm`) and SVG files open in a rendered preview, with a
-**Preview / Source** switch and the existing hex and share actions. This also
+HTML (`.html` / `.htm`) and SVG files open in **Preview** with scripts disabled.
+**Source**, hex and share actions remain available. This also
 works inside supported archives and single-file compression such as `.html.gz`
 or `.svg.xz`.
 
@@ -37,8 +37,18 @@ archive-root paths, URL-encoded filenames, inline images and inline CSS work.
 ZIP images are decompressed on demand; no archive is extracted to a web-accessible
 folder. Missing or blocked images leave the rest of the document readable.
 
-Previews are offline and passive: JavaScript (including event handlers), remote
-assets, linked stylesheets/fonts, frames, forms and navigation are blocked.
+HTML links such as `<a href="#details">` jump to an element with `id="details"`
+on the same page. A bare `#` returns to the top.
+
+For trusted HTML files, select **Interactive** to run inline JavaScript and
+event handlers, including Canvas and Web Audio. Tap Play to start audio.
+Preview suggests this option when it detects inline scripts or handlers.
+Detection is advisory and may miss unusual markup. Switching modes reloads the
+page. Reopening the file always starts in Preview.
+
+Both modes block navigation to other pages, remote resources, linked scripts,
+stylesheets and fonts, frames and forms. Pages that require a server may only
+work partially.
 SVG uses image rendering, so its scripts and external references are disabled.
 Standalone HTML has no access to neighbouring files. Archive image loading is
 limited to 128 images, 20 MiB per image and 64 MiB total. Source and sharing keep
