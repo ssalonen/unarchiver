@@ -1332,6 +1332,32 @@ final class WebDocumentPreviewUITests: XCTestCase {
         app.launch()
     }
 
+    func testInteractivePreviewRequiresOptInAndResetsWhenReopened() {
+        let entry = app.buttons.containing(.staticText, identifier: "index.html").firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10))
+        entry.tap()
+        let enable = app.buttons["Enable Interactive Preview"]
+        let original = app.webViews.staticTexts["Offline archive page"]
+        let changed = app.webViews.staticTexts["Unsafe script ran"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 10))
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        enable.tap()
+        XCTAssertTrue(changed.waitForExistence(timeout: 15))
+        app.segmentedControls.buttons["Preview"].tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        XCTAssertFalse(enable.exists)
+        app.buttons["Done"].tap()
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        XCTAssertTrue(enable.waitForExistence(timeout: 10))
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        app.buttons["Dismiss preview suggestion"].tap()
+        app.segmentedControls.buttons["Source"].tap()
+        app.segmentedControls.buttons["Preview"].tap()
+        XCTAssertTrue(original.waitForExistence(timeout: 15))
+        XCTAssertFalse(enable.exists)
+    }
+
     func testCompressedHTMLPreviewSourceAndHex() {
         let entry = app.buttons.containing(.staticText, identifier: "index.html").firstMatch
         XCTAssertTrue(entry.waitForExistence(timeout: 10))

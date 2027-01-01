@@ -41,6 +41,9 @@ struct WebPreviewSecurityUITestRoot: View {
         <form method="post" action="\(origin)/post">
           <input type="hidden" name="probe" value="1"><button type="submit">Submit POST</button>
         </form>
+        <a href="#caf%C3%A9">Jump to section</a>
+        <div style="height:200vh"></div>
+        <a id="café" href="#">Back to top</a>
         """
         document = WebPreviewDocument(content: html, kind: .html, path: "security.html")
     }

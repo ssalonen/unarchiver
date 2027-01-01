@@ -67,8 +67,11 @@ struct TextViewerView: View {
     @State private var wordWrap: Bool = true
     @State private var previewMode: PreviewMode = .source
 
+    @State private var suggestion: PreviewSuggestion?
+    @State private var suggestionDismissed = false
+
     private enum PreviewMode: String, CaseIterable {
-        case source, rendered
+        case source, rendered, interactive
     }
 
     private var isUITesting: Bool {
@@ -105,16 +108,26 @@ struct TextViewerView: View {
                     VStack(spacing: 0) {
                         Picker("View", selection: $previewMode) {
                             Text("Preview").tag(PreviewMode.rendered)
+                            if webDocument.kind == .html {
+                                Text("Interactive").tag(PreviewMode.interactive)
+                            }
                             Text("Source").tag(PreviewMode.source)
                         }
                         .pickerStyle(.segmented)
                         .padding(.horizontal)
                         .padding(.vertical, 8)
                         .accessibilityIdentifier("webPreviewModePicker")
-                        if previewMode == .rendered {
-                            WebPreviewView(document: webDocument)
-                        } else {
+                        .onChange(of: previewMode) { _, mode in
+                            if mode == .interactive { suggestionDismissed = true }
+                        }
+                        if previewMode == .source {
                             textContent(displayedContent)
+                        } else {
+                            if previewMode == .rendered, let suggestion, !suggestionDismissed {
+                                suggestionBanner(suggestion)
+                            }
+                            WebPreviewView(document: webDocument, interactive: previewMode == .interactive)
+                                .id(previewMode)
                         }
                     }
                 } else {
@@ -137,6 +150,34 @@ struct TextViewerView: View {
         .toolbar { toolbarItems }
         .task { await loadContent() }
 
+    }
+
+    private func suggestionBanner(_ hint: PreviewSuggestion) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "info.circle")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(hint.message)
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                if hint.canEnable {
+                    Button("Enable Interactive Preview") {
+                        previewMode = .interactive
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+            }
+            Spacer(minLength: 0)
+            Button { suggestionDismissed = true } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Dismiss preview suggestion")
+        }
+        .padding(12)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal)
+        .padding(.bottom, 8)
     }
 
     // MARK: - Toolbar
@@ -383,6 +424,11 @@ struct TextViewerView: View {
             } else if let decodedText {
                 webDocument = source.webPreviewDocument(content: decodedText)
                 if webDocument != nil { previewMode = .rendered }
+                if webDocument?.kind == .html {
+                    suggestion = await Task.detached(priority: .userInitiated) {
+                        PreviewSuggestion.inspect(decodedText)
+                    }.value
+                }
             }
         } catch {
             loadError = error.localizedDescription

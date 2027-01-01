@@ -72,6 +72,21 @@ final class WebPreviewSecurityUITests: XCTestCase {
         assertPreviewRemainsOffline()
     }
 
+    func testSamePageFragmentsScrollWithoutLeavingPreview() throws {
+        try launch(control: false)
+        let jump = app.webViews.links["Jump to section"]
+        let back = app.webViews.links["Back to top"]
+        XCTAssertTrue(jump.isHittable)
+        XCTAssertFalse(back.isHittable)
+        jump.tap()
+        let visible = NSPredicate(format: "hittable == true")
+        wait(for: [expectation(for: visible, evaluatedWith: back)], timeout: 5)
+        XCTAssertFalse(jump.isHittable)
+        back.tap()
+        wait(for: [expectation(for: visible, evaluatedWith: jump)], timeout: 5)
+        assertPreviewRemainsOffline()
+    }
+
     func testTappedLinksAndSubmittedFormsCannotNavigateOrOpenWindows() throws {
         let actions = [("Open ordinary link", "GET /control/ordinary", true),
                        ("Open new window", "GET /control/new-window", true),

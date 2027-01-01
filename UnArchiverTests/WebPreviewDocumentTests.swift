@@ -3,6 +3,22 @@ import XCTest
 
 @MainActor
 final class WebPreviewDocumentTests: XCTestCase {
+    func testPreviewSuggestionsOnlyOfferRunnableInlineContent() {
+        for html in ["<p>Static</p><a href='#details'>Details</a>",
+                     "<!-- <script>demo()</script> -->", "<code>&lt;script&gt;</code>",
+                     "<textarea><script>demo()</script></textarea>",
+                     "<script type='application/ld+json'>{}</script>", "<script>  </script>",
+                     "<img src='local.png' alt='onclick=demo()'>"] {
+            XCTAssertNil(PreviewSuggestion.inspect(html), html)
+        }
+        let player = "<script type='application/json'>" + String(repeating: "A", count: 100_000)
+            + "</script><SCRIPT type=module>start()</SCRIPT>"
+        XCTAssertEqual(PreviewSuggestion.inspect(player), .interactive)
+        XCTAssertEqual(PreviewSuggestion.inspect("<button onClick='play()'>Play</button>"), .interactive)
+        XCTAssertEqual(PreviewSuggestion.inspect("<script src='app.js'></script>"), .external)
+        XCTAssertEqual(PreviewSuggestion.inspect("<img src='https://example.org/a.png' onload='start()'>"), .both)
+    }
+
     func testKindsAndExistingSourceDetection() {
         for filename in ["page.html", "PAGE.HTM", "drawing.SVG"] {
             XCTAssertNotNil(WebPreviewDocument.Kind(filename: filename))

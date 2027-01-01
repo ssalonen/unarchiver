@@ -28,7 +28,7 @@ struct MarkdownWebView: UIViewRepresentable {
         webView.loadHTMLString(html, baseURL: nil)
     }
 
-    private func generateHTML(from markdown: String) -> String {
+    func generateHTML(from markdown: String) -> String {
         let escaped = markdown
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
@@ -57,12 +57,11 @@ struct MarkdownWebView: UIViewRepresentable {
                 @media (prefers-color-scheme: dark) {
                     :root { --text-color: #fff; --code-bg: #2d2d2d; }
                 }
-                h1 { font-size: 2em; font-weight: bold; margin: 0.67em 0; }
-                h2 { font-size: 1.5em; font-weight: bold; margin: 0.75em 0; }
-                h3 { font-size: 1.25em; font-weight: bold; margin: 0.83em 0; }
-                h4 { font-size: 1em; font-weight: bold; margin: 1em 0; }
-                h5 { font-size: 0.875em; font-weight: bold; margin: 1em 0; }
-                h6 { font-size: 0.85em; font-weight: bold; margin: 1em 0; }
+                h1 { font-size: 1.5em; font-weight: bold; margin: 0.75em 0; }
+                h2 { font-size: 1.25em; font-weight: bold; margin: 0.83em 0; }
+                h3 { font-size: 1em; font-weight: bold; margin: 1em 0; }
+                h4 { font-size: 0.875em; font-weight: bold; margin: 1em 0; }
+                h5, h6 { font-size: 0.85em; font-weight: bold; margin: 1em 0; }
                 pre {
                     background-color: var(--code-bg);
                     padding: 12px;
@@ -92,6 +91,20 @@ struct MarkdownWebView: UIViewRepresentable {
         </head>
         <body>
             \(renderMarkdown(escaped))
+            <script>
+                // Use rendered text so inline formatting and link destinations don't enter the ID.
+                const nextSuffix = new Map();
+                for (const heading of document.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+                    const base = heading.textContent.trim().toLowerCase()
+                        .replace(/[^\\p{L}\\p{M}\\p{N}_ -]/gu, '').replaceAll(' ', '-');
+                    if (!base) continue;
+                    let id = base;
+                    let suffix = nextSuffix.get(base) || 1;
+                    while (document.getElementById(id)) id = base + '-' + suffix++;
+                    nextSuffix.set(base, suffix);
+                    heading.id = id;
+                }
+            </script>
         </body>
         </html>
         """
@@ -100,22 +113,22 @@ struct MarkdownWebView: UIViewRepresentable {
     private func renderMarkdown(_ text: String) -> String {
         var result = text
 
-        result = result.replacingOccurrences(of: "(?m)^### (.+)$", with: "<h4>$1</h4>", options: .regularExpression)
-        result = result.replacingOccurrences(of: "(?m)^## (.+)$", with: "<h3>$1</h3>", options: .regularExpression)
-        result = result.replacingOccurrences(of: "(?m)^# (.+)$", with: "<h2>$1</h2>", options: .regularExpression)
-
-        result = result.replacingOccurrences(of: "(?m)^###\\s*$", with: "", options: .regularExpression)
-        result = result.replacingOccurrences(of: "(?m)^##\\s*$", with: "", options: .regularExpression)
-        result = result.replacingOccurrences(of: "(?m)^#\\s*$", with: "", options: .regularExpression)
+        for level in 1...6 {
+            let prefix = String(repeating: "#", count: level)
+            result = result.replacingOccurrences(
+                of: "(?m)^\(prefix)[ \t]+(.+)$", with: "<h\(level)>$1</h\(level)>", options: .regularExpression
+            )
+        }
+        result = result.replacingOccurrences(of: "(?m)^#{1,6}[ \t]*$", with: "", options: .regularExpression)
 
         result = result.replacingOccurrences(of: "`{3}(\\n.*?)`{3}", with: "<pre><code>$1</code></pre>", options: .regularExpression)
         result = result.replacingOccurrences(of: "`{3}\\w+(\n.*?)`{3}", with: "<pre><code>$1</code></pre>", options: .regularExpression)
         result = result.replacingOccurrences(of: "`([^`]+)`", with: "<code>$1</code>", options: .regularExpression)
 
         result = result.replacingOccurrences(of: "\\*\\*(.+?)\\*\\*", with: "<strong>$1</strong>", options: .regularExpression)
-        result = result.replacingOccurrences(of: "__(.+?)__", with: "<strong>$1</strong>", options: .regularExpression)
+        result = result.replacingOccurrences(of: "\\b__(.+?)__\\b", with: "<strong>$1</strong>", options: .regularExpression)
         result = result.replacingOccurrences(of: "\\*(.+?)\\*", with: "<em>$1</em>", options: .regularExpression)
-        result = result.replacingOccurrences(of: "_(.+?)_", with: "<em>$1</em>", options: .regularExpression)
+        result = result.replacingOccurrences(of: "\\b_(.+?)_\\b", with: "<em>$1</em>", options: .regularExpression)
 
         result = result.replacingOccurrences(of: "\\[([^\\]]+)\\]\\(([^)]+)\\)", with: "<a href=\"$2\">$1</a>", options: .regularExpression)
 
