@@ -19,3 +19,6 @@ fastlane/README.md
 
 # Python bytecode (CI helper scripts)
 __pycache__/
+
+# Local file-list preview
+ArchivePreview.xcodeproj/
