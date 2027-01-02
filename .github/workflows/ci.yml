@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Only supersede stale PR work. Main can call the release workflow.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
   pull-requests: write
@@ -206,10 +211,10 @@ jobs:
           xcrun simctl boot "$SIM_UDID" 2>/dev/null || true
 
       # ── Unit tests ────────────────────────────────────────────────────────
+      # The coverage-tools job runs all Python regressions, including log validation.
+      # Both Debug schemes can reuse compiled targets on this runner.
       # Build and run the SAME unit-test scheme with app coverage enabled.
       # Never suppress xcodebuild failures, including profiling failures.
-      - name: Test coverage tooling
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Build for unit tests
         run: |
           set -o pipefail
@@ -219,15 +224,12 @@ jobs:
             -destination "id=$SIM_UDID" \
             -configuration Debug \
             -enableCodeCoverage YES \
-            -derivedDataPath .build/DerivedDataUnit \
+            -derivedDataPath .build/DerivedData \
             -clonedSourcePackagesDirPath SourcePackages \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             2>&1 | xcbeautify --renderer github-actions
-
-      - name: Test XCTest log validation
-        run: python3 -m unittest discover -s scripts -p test_check_xctest_log.py
 
       - name: Run unit tests
         run: |
@@ -238,7 +240,7 @@ jobs:
             -destination "id=$SIM_UDID" \
             -configuration Debug \
             -enableCodeCoverage YES \
-            -derivedDataPath .build/DerivedDataUnit \
+            -derivedDataPath .build/DerivedData \
             -clonedSourcePackagesDirPath SourcePackages \
             -resultBundlePath .build/unit-tests.xcresult \
             -parallel-testing-enabled NO \
